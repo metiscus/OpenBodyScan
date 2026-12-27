@@ -1,0 +1,14 @@
+OpenBodyScan is a free, open-source (AGPL-3.0-or-later), completely offline Android companion app for the WL_SCLBO 8-electrode dual-frequency BIA smart scale.
+
+Key features:
+- Zero cloud, zero account, zero telemetry, and no INTERNET permission.
+- Direct encrypted BLE communication using WFAP v2 (ephemeral NIST P-256 ECDH, HKDF-SHA256, AES-128-GCM with replay protection).
+- Live weigh-in streaming with Guest Mode.
+- Non-destructive stored history sync by default (DB commit before ACK when draining).
+- On-scale multi-user profile management (up to 8 profiles), display unit switching, and clock/timezone sync.
+- Transparent clean-room OpenCleanRoomEngine (open-v1.0) computing reference ranges, subcutaneous fat %, target/control weights, obesity degree, SMI, manual or estimated WHR, 9-grid body type, 0-100 body score, segmental balance, ACSM exercise calories, and 7-day trends.
+- Clear provenance badges distinguishing scale-reported, exact derived, and open estimated metrics.
+- High-DPI PNG and PDF full-body report export via the native Android share sheet.
+- Local SQLite storage with CSV, JSONL, and portable JSON backup/restore.
+
+OpenBodyScan is an independent clean-room interoperability project and is not affiliated with or endorsed by Wyze or any hardware manufacturer.

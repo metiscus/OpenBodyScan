@@ -1,0 +1,1 @@
+Initial alpha release (0.1.0): WFAP v2 encrypted BLE protocol, multi-user management, live weigh-in with Guest Mode, non-destructive history sync, clean-room body composition report engine (open-v1.0), PNG/PDF report export, trends, goals, and backup/restore.

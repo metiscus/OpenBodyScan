@@ -1,0 +1,24 @@
+# Local-only archive (never commit)
+/nope/
+
+# Android / Gradle build outputs
+/.gradle/
+/build/
+/app/build/
+/core/build/
+/local.properties
+*.apk
+*.aab
+*.iml
+/.idea/
+/captures/
+
+# User exports
+*.jsonl
+*.csv
+
+# OS / editor artifacts
+.DS_Store
+*.swp
+*.swo
+*~

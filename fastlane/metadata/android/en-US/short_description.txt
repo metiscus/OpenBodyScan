@@ -1,0 +1,1 @@
+Offline, cloud-free BLE companion app for WL_SCLBO 8-electrode body scales.

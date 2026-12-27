@@ -1,0 +1,24 @@
+Categories:
+  - Sports & Health
+License: AGPL-3.0-or-later
+AuthorName: Michael Bosse
+SourceCode: https://github.com/metiscus/OpenBodyScan
+IssueTracker: https://github.com/metiscus/OpenBodyScan/issues
+
+AutoName: OpenBodyScan
+
+RepoType: git
+Repo: https://github.com/metiscus/OpenBodyScan.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: v0.1.0
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1

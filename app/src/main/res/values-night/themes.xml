@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OpenBodyScan" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/obs_primary</item>
+        <item name="colorOnPrimary">@color/obs_on_primary</item>
+        <item name="colorPrimaryContainer">@color/obs_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/obs_on_primary_container</item>
+        <item name="android:colorBackground">@color/obs_background</item>
+        <item name="colorSurface">@color/obs_surface</item>
+        <item name="colorSurfaceVariant">@color/obs_surface_variant</item>
+        <item name="android:statusBarColor">@color/obs_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
