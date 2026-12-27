@@ -15,6 +15,7 @@ import org.openbodyscan.core.analytics.MetricValue
 import org.openbodyscan.core.analytics.Provenance
 import org.openbodyscan.core.analytics.SegmentEvaluation
 import org.openbodyscan.core.analytics.UnitConversions
+import org.openbodyscan.core.protocol.ScaleUnit
 import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneOffset
@@ -304,9 +305,13 @@ object ReportCanvasRenderer {
         // 8. 7-Day Trend Mini-Charts
         y = drawSectionTitle(canvas, "7. 7-Day Trends", y, pText, pFill)
         val tw = (CONTENT_W - 24f) / 3f
-        drawMiniTrend(canvas, MARGIN, y, tw, 128f, "Weight", r.trends.weightKg.map { it.value }, TEAL, pText, pMuted, pFill, pStroke)
+        val useLb = r.units.weightUnit != ScaleUnit.KG
+        val wUnit = if (useLb) "lb" else "kg"
+        val wSeries = r.trends.weightKg.map { if (useLb) UnitConversions.kgToLb(it.value) else it.value }
+        val mSeries = r.trends.muscleMassKg.map { if (useLb) UnitConversions.kgToLb(it.value) else it.value }
+        drawMiniTrend(canvas, MARGIN, y, tw, 128f, "Weight ($wUnit)", wSeries, TEAL, pText, pMuted, pFill, pStroke)
         drawMiniTrend(canvas, MARGIN + tw + 12f, y, tw, 128f, "Body Fat %", r.trends.bodyFatPct.map { it.value }, LOW_COLOR, pText, pMuted, pFill, pStroke)
-        drawMiniTrend(canvas, MARGIN + (tw + 12f) * 2f, y, tw, 128f, "Muscle Mass", r.trends.muscleMassKg.map { it.value }, NORMAL_COLOR, pText, pMuted, pFill, pStroke)
+        drawMiniTrend(canvas, MARGIN + (tw + 12f) * 2f, y, tw, 128f, "Muscle ($wUnit)", mSeries, NORMAL_COLOR, pText, pMuted, pFill, pStroke)
         y += 156f
 
         // 9. Provenance Legend Footer

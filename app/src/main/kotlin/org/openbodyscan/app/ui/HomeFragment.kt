@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openbodyscan.app.R
 import org.openbodyscan.app.ble.BleDiagnosticLog
+import org.openbodyscan.app.health.HealthConnectExporter
 import org.openbodyscan.app.ui.views.BodySegmentMiniView
 import org.openbodyscan.app.ui.views.RangeBarView
 import org.openbodyscan.core.analytics.MetricValue
@@ -216,6 +217,16 @@ class HomeFragment : Fragment(), RefreshableScreen {
                 act.setBleStatus(getString(if (act.runner.isConnected) R.string.ble_connected else R.string.ble_disconnected))
                 if (!isAdded) return@launch
                 result.onSuccess { (total, added) ->
+                    if (HealthConnectExporter.isSupported && act.repository.isHealthConnectEnabled()) {
+                        val appCtx = requireContext().applicationContext
+                        val recent = act.repository.getMeasurementsForUser(user.id).take(100)
+                        val model = device.model
+                        uiScope?.launch(Dispatchers.IO) {
+                            HealthConnectExporter.exportMeasurements(appCtx, recent, model)
+                                .onSuccess { n -> BleDiagnosticLog.log("Health Connect exported $n history record(s)") }
+                                .onFailure { err -> BleDiagnosticLog.log("Health Connect history export failed: ${err.message}") }
+                        }
+                    }
                     val msg = if (device.nonDestructiveHistory) {
                         "Synced $total record(s) ($added new).\n\nNon-destructive mode is ON, so records stay on the scale and only the newest queued record is returned. To pull all remaining queued records (saved to SQLite before ACKing), use Settings → Drain & Clear Scale History…."
                     } else {
@@ -246,8 +257,9 @@ class HomeFragment : Fragment(), RefreshableScreen {
         if (unassigned.isEmpty() || users.isEmpty()) return
         val target = unassigned.first()
         val names = users.map { "Claim for ${it.nickname}" }.toTypedArray()
+        val activeUnit = act.repository.getActiveUser()?.weightUnit ?: act.repository.getPreferredWeightUnit()
         AlertDialog.Builder(requireContext())
-            .setTitle("Unassigned: ${"%.1f kg".format(target.weightKg)}")
+            .setTitle("Unassigned: ${UnitConversions.formatWeight(target.weightKg, activeUnit)}")
             .setItems(names) { _, which ->
                 val picked = users[which]
                 runCatching {

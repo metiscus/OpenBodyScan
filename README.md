@@ -26,6 +26,7 @@ Offline-first, cloud-free Android companion app for the **WL_SCLBO** (Wyze BodyS
 - **`:app`** (Android `org.openbodyscan.app`, Material 3, minSdk 26, targetSdk 34):
   - Serialized FIFO GATT transport with MTU 247 negotiation, CCCD indications, status-133 retry backoff, and persistent WFAP v2 session reuse
   - Local SQLite storage (WAL mode, foreign keys, deduplication unique index)
+  - Optional on-device **Health Connect** export (Android 14+ built-in `HealthConnectManager`, OFF by default, zero extra dependencies, zero network access)
   - Full-page PDF report renderer with **Save PDF** (document picker) and **Share** (native share sheet)
   - Live weigh-in with Guest Mode, history sync & unassigned claim flow, trends, goals, multi-user CRUD (up to 8 users), and redacted BLE diagnostics
 

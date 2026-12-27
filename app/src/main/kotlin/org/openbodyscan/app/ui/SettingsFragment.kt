@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.openbodyscan.app.ui
 
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.InputType
 import android.view.LayoutInflater
@@ -13,6 +14,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -28,11 +30,15 @@ import org.openbodyscan.app.ble.ScaleScanner
 import org.openbodyscan.app.ble.ScannedScale
 import org.openbodyscan.app.data.DeviceEntity
 import org.openbodyscan.app.data.UserEntity
+import org.openbodyscan.app.health.HealthConnectExporter
 import org.openbodyscan.app.report.ReportShareHelper
+import org.openbodyscan.core.analytics.HeightUnit
+import org.openbodyscan.core.analytics.UnitConversions
 import org.openbodyscan.core.protocol.ScaleCommands
 import org.openbodyscan.core.protocol.ScaleUnit
 import org.openbodyscan.core.protocol.Sex
 import java.util.UUID
+import kotlin.math.roundToInt
 
 class SettingsFragment : Fragment(), RefreshableScreen {
     private var uiScope: CoroutineScope? = null
@@ -42,6 +48,32 @@ class SettingsFragment : Fragment(), RefreshableScreen {
     private lateinit var switchNonDestructive: SwitchMaterial
     private lateinit var usersContainer: LinearLayout
     private lateinit var tvDiagLog: TextView
+    private lateinit var btnUnitKg: Button
+    private lateinit var btnUnitLb: Button
+    private lateinit var btnUnitSt: Button
+    private lateinit var btnHeightCm: Button
+    private lateinit var btnHeightIn: Button
+    private lateinit var cardHealthConnect: View
+    private lateinit var switchHealthConnect: SwitchMaterial
+    private var updatingHcSwitch = false
+
+    private val healthConnectPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val act = activity as? MainActivity ?: return@registerForActivityResult
+        if (HealthConnectExporter.hasAnyWritePermission(requireContext())) {
+            act.repository.setHealthConnectEnabled(true)
+            Toast.makeText(requireContext(), "Health Connect sync enabled.", Toast.LENGTH_SHORT).show()
+        } else {
+            act.repository.setHealthConnectEnabled(false)
+            Toast.makeText(
+                requireContext(),
+                "No Health Connect write permissions granted. Tap Permissions to manage access.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        refreshUi()
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         return inflater.inflate(R.layout.fragment_settings, container, false)
@@ -55,12 +87,44 @@ class SettingsFragment : Fragment(), RefreshableScreen {
         switchNonDestructive = view.findViewById(R.id.switchNonDestructive)
         usersContainer = view.findViewById(R.id.usersContainer)
         tvDiagLog = view.findViewById(R.id.tvDiagLog)
+        btnUnitKg = view.findViewById(R.id.btnUnitKg)
+        btnUnitLb = view.findViewById(R.id.btnUnitLb)
+        btnUnitSt = view.findViewById(R.id.btnUnitSt)
+        btnHeightCm = view.findViewById(R.id.btnHeightCm)
+        btnHeightIn = view.findViewById(R.id.btnHeightIn)
+        cardHealthConnect = view.findViewById(R.id.cardHealthConnect)
+        switchHealthConnect = view.findViewById(R.id.switchHealthConnect)
+
+        if (!HealthConnectExporter.isSupported) {
+            cardHealthConnect.visibility = View.GONE
+        } else {
+            switchHealthConnect.setOnCheckedChangeListener { _, checked ->
+                if (updatingHcSwitch) return@setOnCheckedChangeListener
+                val act = activity as? MainActivity ?: return@setOnCheckedChangeListener
+                if (!checked) {
+                    act.repository.setHealthConnectEnabled(false)
+                } else if (HealthConnectExporter.hasAnyWritePermission(requireContext())) {
+                    act.repository.setHealthConnectEnabled(true)
+                } else {
+                    healthConnectPermLauncher.launch(HealthConnectExporter.writePermissions)
+                }
+            }
+            view.findViewById<Button>(R.id.btnHcBackfill).setOnClickListener { backfillHealthConnect() }
+            view.findViewById<Button>(R.id.btnHcManage).setOnClickListener {
+                val intent = HealthConnectExporter.buildManagePermissionsIntent(requireContext()) ?: return@setOnClickListener
+                runCatching { startActivity(intent) }.onFailure { err ->
+                    Toast.makeText(requireContext(), "Unable to open Health Connect: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
 
         view.findViewById<Button>(R.id.btnScanPair).setOnClickListener { startScanDialog() }
         view.findViewById<Button>(R.id.btnSyncClock).setOnClickListener { syncClock() }
-        view.findViewById<Button>(R.id.btnUnitKg).setOnClickListener { changeUnit(ScaleUnit.KG) }
-        view.findViewById<Button>(R.id.btnUnitLb).setOnClickListener { changeUnit(ScaleUnit.LB) }
-        view.findViewById<Button>(R.id.btnUnitSt).setOnClickListener { changeUnit(ScaleUnit.ST) }
+        btnUnitKg.setOnClickListener { changeUnit(ScaleUnit.KG) }
+        btnUnitLb.setOnClickListener { changeUnit(ScaleUnit.LB) }
+        btnUnitSt.setOnClickListener { changeUnit(ScaleUnit.ST) }
+        btnHeightCm.setOnClickListener { changeHeightUnit(HeightUnit.CM) }
+        btnHeightIn.setOnClickListener { changeHeightUnit(HeightUnit.IN) }
         switchNonDestructive.setOnCheckedChangeListener { _, checked ->
             val act = activity as? MainActivity ?: return@setOnCheckedChangeListener
             val dev = act.repository.getPrimaryDevice() ?: return@setOnCheckedChangeListener
@@ -95,13 +159,26 @@ class SettingsFragment : Fragment(), RefreshableScreen {
         val act = activity as? MainActivity ?: return
         if (view == null) return
         val device = act.repository.getPrimaryDevice()
+        val weightPref = act.repository.getPreferredWeightUnit()
+        val heightPref = act.repository.getPreferredHeightUnit()
         tvDeviceInfo.text = if (device != null) {
             "${device.name} (${device.model})\nFW: ${device.firmwareVersion ?: "—"}  •  HW: ${device.hardwareVersion ?: "—"}\n" +
-                "Serial: ${device.serialNumber ?: "—"}  •  Unit: ${device.displayUnit.code}"
+                "Serial: ${device.serialNumber ?: "—"}  •  Unit: ${weightPref.code} / ${if (heightPref == HeightUnit.IN) "ft/in" else "cm"}"
         } else {
-            "No scale paired yet."
+            "No scale paired yet.\nUnits: ${weightPref.code} / ${if (heightPref == HeightUnit.IN) "ft/in" else "cm"}"
         }
+        highlightUnitButton(btnUnitKg, weightPref == ScaleUnit.KG)
+        highlightUnitButton(btnUnitLb, weightPref == ScaleUnit.LB)
+        highlightUnitButton(btnUnitSt, weightPref == ScaleUnit.ST)
+        highlightUnitButton(btnHeightCm, heightPref == HeightUnit.CM)
+        highlightUnitButton(btnHeightIn, heightPref == HeightUnit.IN)
         switchNonDestructive.isChecked = device?.nonDestructiveHistory ?: true
+        if (HealthConnectExporter.isSupported) {
+            updatingHcSwitch = true
+            switchHealthConnect.isChecked = act.repository.isHealthConnectEnabled() &&
+                HealthConnectExporter.hasAnyWritePermission(requireContext())
+            updatingHcSwitch = false
+        }
 
         usersContainer.removeAllViews()
         val users = act.repository.getUsers()
@@ -117,7 +194,7 @@ class SettingsFragment : Fragment(), RefreshableScreen {
                     setPadding(0, 6, 0, 6)
                 }
                 val tv = TextView(requireContext()).apply {
-                    text = "${u.nickname}${if (u.isActive) " (Active)" else ""}  •  ${u.sex.code}  •  ${u.heightCm} cm"
+                    text = "${u.nickname}${if (u.isActive) " (Active)" else ""}  •  ${u.sex.code}  •  ${UnitConversions.formatHeight(u.heightCm, u.heightUnit)}"
                     setTextColor(requireContext().getColor(R.color.obs_text_primary))
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
@@ -284,9 +361,39 @@ class SettingsFragment : Fragment(), RefreshableScreen {
         }
     }
 
+    private fun highlightUnitButton(btn: Button, active: Boolean) {
+        val ctx = requireContext()
+        if (active) {
+            btn.backgroundTintList = ColorStateList.valueOf(ctx.getColor(R.color.obs_primary))
+            btn.setTextColor(ctx.getColor(R.color.obs_on_primary))
+        } else {
+            btn.backgroundTintList = ColorStateList.valueOf(ctx.getColor(android.R.color.transparent))
+            btn.setTextColor(ctx.getColor(R.color.obs_primary))
+        }
+    }
+
+    private fun changeHeightUnit(unit: HeightUnit) {
+        val act = activity as? MainActivity ?: return
+        act.repository.setPreferredHeightUnit(unit)
+        Toast.makeText(
+            requireContext(),
+            "Height unit set to ${if (unit == HeightUnit.IN) "ft / in" else "cm"}.",
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshUi()
+    }
+
     private fun changeUnit(unit: ScaleUnit) {
         val act = activity as? MainActivity ?: return
-        val device = act.repository.getPrimaryDevice() ?: return
+        // Apply immediately across app & all users, even while scale is asleep
+        act.repository.setPreferredWeightUnit(unit)
+        refreshUi()
+        val device = act.repository.getPrimaryDevice()
+        if (device == null) {
+            Toast.makeText(requireContext(), "App unit set to ${unit.code}.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(requireContext(), "App unit set to ${unit.code} (syncing scale…)", Toast.LENGTH_SHORT).show()
         act.ensureBluetoothReady {
             uiScope?.launch {
                 val res = withContext(Dispatchers.IO) {
@@ -299,11 +406,11 @@ class SettingsFragment : Fragment(), RefreshableScreen {
                 }
                 if (!isAdded) return@launch
                 res.onSuccess {
-                    Toast.makeText(requireContext(), "Display unit set to ${unit.code}.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), "App unit set to ${unit.code} (scale synced).", Toast.LENGTH_SHORT).show()
                     refreshUi()
                 }.onFailure {
-                    BleDiagnosticLog.log("Unit change error: ${it.message}")
-                    Toast.makeText(requireContext(), "Unit change failed: ${it.message}", Toast.LENGTH_LONG).show()
+                    BleDiagnosticLog.log("Unit sync to scale deferred: ${it.message}")
+                    Toast.makeText(requireContext(), "App unit set to ${unit.code} (sync to scale when awake).", Toast.LENGTH_LONG).show()
                     refreshUi()
                 }
             }
@@ -390,8 +497,17 @@ class SettingsFragment : Fragment(), RefreshableScreen {
         val rbFemale = RadioButton(ctx).apply { text = "Female"; id = View.generateViewId() }
         rgSex.addView(rbMale); rgSex.addView(rbFemale)
         val etBirth = EditText(ctx).apply { hint = "Birthdate (YYYY-MM-DD)"; setText("1990-01-01") }
-        val etHeight = EditText(ctx).apply { hint = "Height (cm)"; inputType = InputType.TYPE_CLASS_NUMBER }
-        val etWeight = EditText(ctx).apply { hint = "Weight (kg)"; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        val heightPref = act.repository.getPreferredHeightUnit()
+        val weightPref = act.repository.getPreferredWeightUnit()
+        val useLb = weightPref != ScaleUnit.KG
+        val etHeight = EditText(ctx).apply {
+            hint = if (heightPref == HeightUnit.IN) "Height (in, e.g. 70)" else "Height (cm)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val etWeight = EditText(ctx).apply {
+            hint = if (useLb) "Weight (lb)" else "Weight (kg)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
         container.addView(etNick); container.addView(rgSex); container.addView(etBirth); container.addView(etHeight); container.addView(etWeight)
 
         AlertDialog.Builder(ctx)
@@ -403,8 +519,16 @@ class SettingsFragment : Fragment(), RefreshableScreen {
                     Toast.makeText(ctx, "Nickname must be 1..15 UTF-8 bytes.", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                val height = etHeight.text.toString().toIntOrNull()?.coerceIn(50, 250) ?: 170
-                val weight = etWeight.text.toString().toDoubleOrNull()?.coerceIn(10.0, 300.0) ?: 70.0
+                val rawHeight = etHeight.text.toString().toDoubleOrNull()
+                val height = if (rawHeight != null) {
+                    val cm = if (heightPref == HeightUnit.IN) UnitConversions.inToCm(rawHeight) else rawHeight
+                    cm.roundToInt().coerceIn(50, 250)
+                } else 170
+                val rawWeight = etWeight.text.toString().toDoubleOrNull()
+                val weight = if (rawWeight != null) {
+                    val kg = if (useLb) UnitConversions.lbToKg(rawWeight) else rawWeight
+                    kg.coerceIn(10.0, 300.0)
+                } else 70.0
                 val dev = act.repository.getPrimaryDevice()
                 val newUser = UserEntity(
                     id = act.repository.generateUserIdHex(),
@@ -414,6 +538,8 @@ class SettingsFragment : Fragment(), RefreshableScreen {
                     birthdate = etBirth.text.toString().trim().ifEmpty { "1990-01-01" },
                     heightCm = height,
                     lastWeightKg = weight,
+                    heightUnit = heightPref,
+                    weightUnit = weightPref,
                     isActive = act.repository.getUsers().isEmpty()
                 )
                 act.repository.upsertUser(newUser)
@@ -461,6 +587,40 @@ class SettingsFragment : Fragment(), RefreshableScreen {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun backfillHealthConnect() {
+        val act = activity as? MainActivity ?: return
+        if (!HealthConnectExporter.isSupported) return
+        if (!HealthConnectExporter.hasAnyWritePermission(requireContext())) {
+            healthConnectPermLauncher.launch(HealthConnectExporter.writePermissions)
+            return
+        }
+        val user = act.repository.getActiveUser()
+        if (user == null) {
+            Toast.makeText(requireContext(), "Create or select a user profile first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val records = act.repository.getMeasurementsForUser(user.id)
+        if (records.isEmpty()) {
+            Toast.makeText(requireContext(), "No measurements to sync yet.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val model = act.repository.getPrimaryDevice()?.model ?: "WL_SCLBO"
+        uiScope?.launch {
+            val res = withContext(Dispatchers.IO) {
+                HealthConnectExporter.exportMeasurements(requireContext(), records, model)
+            }
+            if (!isAdded) return@launch
+            res.onSuccess { count ->
+                BleDiagnosticLog.log("Health Connect backfill exported $count record(s)")
+                Toast.makeText(requireContext(), "Exported $count record(s) to Health Connect.", Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                BleDiagnosticLog.log("Health Connect backfill error: ${err.message}")
+                Toast.makeText(requireContext(), "Health Connect export failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+            refreshUi()
+        }
     }
 
     override fun onDestroyView() {

@@ -22,6 +22,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.Period
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 
 data class DeviceEntity(
@@ -253,8 +254,8 @@ class ScaleRepository(context: Context) {
                     goalWeightKg = if (su.targetValueKg > 0.0) su.targetValueKg else existing?.goalWeightKg,
                     lastWeightKg = if (su.weightKg > 0.0) su.weightKg else existing?.lastWeightKg,
                     lastImpedances = if (su.impedances.any { it > 0.0 }) su.impedances else existing?.lastImpedances ?: List(10) { 0.0 },
-                    heightUnit = existing?.heightUnit ?: HeightUnit.CM,
-                    weightUnit = existing?.weightUnit ?: ScaleUnit.KG,
+                    heightUnit = existing?.heightUnit ?: getPreferredHeightUnit(),
+                    weightUnit = existing?.weightUnit ?: getPreferredWeightUnit(),
                     isActive = if (currentActive != null) currentActive == su.userIdHex.lowercase() else idx == 0,
                     syncedToScaleAt = nowSec()
                 )
@@ -535,6 +536,84 @@ class ScaleRepository(context: Context) {
         } finally {
             db.endTransaction()
         }
+    }
+
+    // ---- App Settings ----
+
+    private fun isImperialLocale(): Boolean =
+        Locale.getDefault().country.uppercase(Locale.US) in setOf("US", "LR", "MM")
+
+    fun getPreferredWeightUnit(): ScaleUnit {
+        val saved = dbHelper.readableDatabase.rawQuery(
+            "SELECT value_json FROM app_settings WHERE key = ? LIMIT 1",
+            arrayOf("weight_unit")
+        ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        return saved?.let { runCatching { ScaleUnit.fromCode(it) }.getOrNull() }
+            ?: if (isImperialLocale()) ScaleUnit.LB else ScaleUnit.KG
+    }
+
+    fun setPreferredWeightUnit(unit: ScaleUnit) {
+        val db = dbHelper.writableDatabase
+        val now = nowSec()
+        db.beginTransaction()
+        try {
+            val scv = ContentValues().apply {
+                put("key", "weight_unit")
+                put("value_json", unit.code)
+                put("updated_at", now)
+            }
+            db.insertWithOnConflict("app_settings", null, scv, SQLiteDatabase.CONFLICT_REPLACE)
+            val dcv = ContentValues().apply { put("display_unit", unit.code) }
+            db.update("devices", dcv, null, null)
+            val ucv = ContentValues().apply { put("weight_unit", unit.code); put("updated_at", now) }
+            db.update("users", ucv, null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getPreferredHeightUnit(): HeightUnit {
+        val saved = dbHelper.readableDatabase.rawQuery(
+            "SELECT value_json FROM app_settings WHERE key = ? LIMIT 1",
+            arrayOf("height_unit")
+        ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        return saved?.let { HeightUnit.fromCode(it) }
+            ?: if (isImperialLocale()) HeightUnit.IN else HeightUnit.CM
+    }
+
+    fun setPreferredHeightUnit(unit: HeightUnit) {
+        val db = dbHelper.writableDatabase
+        val now = nowSec()
+        db.beginTransaction()
+        try {
+            val scv = ContentValues().apply {
+                put("key", "height_unit")
+                put("value_json", unit.code)
+                put("updated_at", now)
+            }
+            db.insertWithOnConflict("app_settings", null, scv, SQLiteDatabase.CONFLICT_REPLACE)
+            val ucv = ContentValues().apply { put("height_unit", unit.code); put("updated_at", now) }
+            db.update("users", ucv, null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun isHealthConnectEnabled(): Boolean =
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT value_json FROM app_settings WHERE key = ? LIMIT 1",
+            arrayOf("health_connect_enabled")
+        ).use { c -> if (c.moveToFirst()) c.getString(0) == "true" else false }
+
+    fun setHealthConnectEnabled(enabled: Boolean) {
+        val cv = ContentValues().apply {
+            put("key", "health_connect_enabled")
+            put("value_json", if (enabled) "true" else "false")
+            put("updated_at", nowSec())
+        }
+        dbHelper.writableDatabase.insertWithOnConflict("app_settings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     // ---- Backup & Restore ----

@@ -8,7 +8,8 @@ Key features:
 - On-scale multi-user profile management (up to 8 profiles), display unit switching, and clock/timezone sync.
 - Transparent clean-room OpenCleanRoomEngine (open-v1.0) computing reference ranges, subcutaneous fat %, target/control weights, obesity degree, SMI, manual or estimated WHR, 9-grid body type, 0-100 body score, segmental balance, ACSM exercise calories, and 7-day trends.
 - Clear provenance badges distinguishing scale-reported, exact derived, and open estimated metrics.
-- High-DPI PNG and PDF full-body report export via the native Android share sheet.
+- High-DPI PDF full-body report export (Save PDF or Share via Android share sheet).
+- Optional, off-by-default on-device Android 14+ Health Connect export (weight, body fat %, lean body mass, bone mass, body water mass, and BMR) with zero internet access or proprietary Play Services.
 - Local SQLite storage with CSV, JSONL, and portable JSON backup/restore.
 
 OpenBodyScan is an independent clean-room interoperability project and is not affiliated with or endorsed by Wyze or any hardware manufacturer.

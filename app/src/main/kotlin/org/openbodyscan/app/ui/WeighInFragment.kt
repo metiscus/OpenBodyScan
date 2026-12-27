@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openbodyscan.app.R
 import org.openbodyscan.app.ble.BleDiagnosticLog
+import org.openbodyscan.app.health.HealthConnectExporter
 import org.openbodyscan.core.analytics.HeightUnit
 import org.openbodyscan.core.analytics.MeasurementRecord
 import org.openbodyscan.core.analytics.UnitConversions
@@ -35,6 +36,7 @@ import org.openbodyscan.core.analytics.UserAnalyticsProfile
 import org.openbodyscan.core.protocol.ScaleUnit
 import org.openbodyscan.core.protocol.Sex
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 class WeighInFragment : Fragment() {
     private var uiScope: CoroutineScope? = null
@@ -71,6 +73,8 @@ class WeighInFragment : Fragment() {
 
     private fun showGuestDialog() {
         val ctx = requireContext()
+        val act = activity as? MainActivity ?: return
+        val heightPref = act.repository.getPreferredHeightUnit()
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 24, 48, 8)
@@ -80,7 +84,10 @@ class WeighInFragment : Fragment() {
         val rbFemale = RadioButton(ctx).apply { text = "Female"; id = View.generateViewId() }
         rgSex.addView(rbMale); rgSex.addView(rbFemale)
         val etAge = EditText(ctx).apply { hint = "Age (years)"; inputType = InputType.TYPE_CLASS_NUMBER }
-        val etHeight = EditText(ctx).apply { hint = "Height (cm)"; inputType = InputType.TYPE_CLASS_NUMBER }
+        val etHeight = EditText(ctx).apply {
+            hint = if (heightPref == HeightUnit.IN) "Height (in, e.g. 70)" else "Height (cm)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
         layout.addView(rgSex); layout.addView(etAge); layout.addView(etHeight)
 
         AlertDialog.Builder(ctx)
@@ -89,7 +96,11 @@ class WeighInFragment : Fragment() {
             .setPositiveButton("Start") { _, _ ->
                 val sex = if (rbMale.isChecked) Sex.MALE else Sex.FEMALE
                 val age = etAge.text.toString().toIntOrNull()?.coerceIn(10, 99) ?: 30
-                val heightCm = etHeight.text.toString().toIntOrNull()?.coerceIn(100, 220) ?: 170
+                val rawH = etHeight.text.toString().toDoubleOrNull()
+                val heightCm = if (rawH != null) {
+                    (if (heightPref == HeightUnit.IN) UnitConversions.inToCm(rawH) else rawH)
+                        .roundToInt().coerceIn(100, 220)
+                } else 170
                 val birthYear = LocalDate.now().year - age
                 val profile = UserAnalyticsProfile("guest", "Guest", sex, "$birthYear-01-01", heightCm)
                 startLive(isGuest = true, guestProfile = profile)
@@ -185,7 +196,7 @@ class WeighInFragment : Fragment() {
                             rec,
                             guestProfile,
                             emptyList(),
-                            UnitPreferences(ScaleUnit.KG, HeightUnit.CM)
+                            UnitPreferences(act.repository.getPreferredWeightUnit(), act.repository.getPreferredHeightUnit())
                         )
                         GuestReportHolder.pendingReport = rep
                         startActivity(
@@ -193,6 +204,15 @@ class WeighInFragment : Fragment() {
                                 .putExtra(ReportActivity.EXTRA_IS_GUEST, true)
                         )
                     } else if (activeUser != null) {
+                        if (HealthConnectExporter.isSupported && act.repository.isHealthConnectEnabled()) {
+                            val appCtx = requireContext().applicationContext
+                            val model = device.model
+                            uiScope?.launch(Dispatchers.IO) {
+                                HealthConnectExporter.exportMeasurements(appCtx, listOf(rec), model)
+                                    .onSuccess { n -> BleDiagnosticLog.log("Health Connect exported $n live record(s)") }
+                                    .onFailure { err -> BleDiagnosticLog.log("Health Connect live export failed: ${err.message}") }
+                            }
+                        }
                         startActivity(
                             Intent(requireContext(), ReportActivity::class.java)
                                 .putExtra(ReportActivity.EXTRA_MEASUREMENT_ID, rec.id)

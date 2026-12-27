@@ -23,6 +23,7 @@ import org.openbodyscan.app.ui.views.TrendChartView
 import org.openbodyscan.core.analytics.ExportFormatter
 import org.openbodyscan.core.analytics.MeasurementRecord
 import org.openbodyscan.core.analytics.UnitConversions
+import org.openbodyscan.core.protocol.ScaleUnit
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -30,20 +31,24 @@ import java.time.format.DateTimeFormatter
 class TrendsFragment : Fragment(), RefreshableScreen {
     private var rangeDays: Int? = 7
     private var selectedMetricIdx = 0
+    private var lastSpinnerUnit: ScaleUnit? = null
 
     private lateinit var spinnerMetric: Spinner
     private lateinit var trendChart: TrendChartView
     private lateinit var tvGoal: TextView
     private lateinit var historyListContainer: LinearLayout
 
-    private val metrics = listOf(
-        "Weight",
-        "Body Fat %",
-        "Muscle Mass",
-        "Skeletal Muscle",
-        "Visceral Fat",
-        "BMI"
-    )
+    private fun metricLabels(unit: ScaleUnit): List<String> {
+        val wLabel = if (unit == ScaleUnit.KG) "kg" else "lb"
+        return listOf(
+            "Weight ($wLabel)",
+            "Body Fat %",
+            "Muscle Mass ($wLabel)",
+            "Skeletal Muscle ($wLabel)",
+            "Visceral Fat",
+            "BMI"
+        )
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         return inflater.inflate(R.layout.fragment_trends, container, false)
@@ -61,7 +66,9 @@ class TrendsFragment : Fragment(), RefreshableScreen {
         view.findViewById<Button>(R.id.btnRange1y).setOnClickListener { rangeDays = 365; refreshUi() }
         view.findViewById<Button>(R.id.btnRangeAll).setOnClickListener { rangeDays = null; refreshUi() }
 
-        spinnerMetric.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, metrics)
+        val initUnit = (activity as? MainActivity)?.repository?.getPreferredWeightUnit() ?: ScaleUnit.KG
+        lastSpinnerUnit = initUnit
+        spinnerMetric.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, metricLabels(initUnit))
         spinnerMetric.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 selectedMetricIdx = pos
@@ -87,16 +94,25 @@ class TrendsFragment : Fragment(), RefreshableScreen {
             return
         }
 
+        if (lastSpinnerUnit != user.weightUnit) {
+            lastSpinnerUnit = user.weightUnit
+            spinnerMetric.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, metricLabels(user.weightUnit))
+            spinnerMetric.setSelection(selectedMetricIdx)
+        }
+        val toDisplayMass: (Double) -> Double = { kg ->
+            if (user.weightUnit == ScaleUnit.KG) kg else UnitConversions.kgToLb(kg)
+        }
+
         val all = act.repository.getMeasurementsForUser(user.id)
         val cutoff = rangeDays?.let { Instant.now().epochSecond - it * 86_400L }
         val filtered = all.filter { cutoff == null || it.measuredAtUnix >= cutoff }.reversed()
 
         val chartData = filtered.mapNotNull { m ->
             val v = when (selectedMetricIdx) {
-                0 -> m.weightKg
+                0 -> toDisplayMass(m.weightKg)
                 1 -> m.bodyFatPct?.takeIf { it > 0.0 }
-                2 -> m.muscleMassKg?.takeIf { it > 0.0 }
-                3 -> m.skeletalMuscleKg?.takeIf { it > 0.0 }
+                2 -> m.muscleMassKg?.takeIf { it > 0.0 }?.let(toDisplayMass)
+                3 -> m.skeletalMuscleKg?.takeIf { it > 0.0 }?.let(toDisplayMass)
                 4 -> m.visceralFatLevel?.takeIf { it > 0 }?.toDouble()
                 else -> m.bmi?.takeIf { it > 0.0 }
             } ?: return@mapNotNull null
@@ -140,17 +156,23 @@ class TrendsFragment : Fragment(), RefreshableScreen {
     private fun showGoalDialog() {
         val act = activity as? MainActivity ?: return
         val user = act.repository.getActiveUser() ?: return
+        val useLb = user.weightUnit != ScaleUnit.KG
+        val unitLabel = if (useLb) "lb" else "kg"
         val input = EditText(requireContext()).apply {
-            hint = "Target weight (kg)"
+            hint = "Target weight ($unitLabel)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            user.goalWeightKg?.let { setText("%.1f".format(it)) }
+            user.goalWeightKg?.let { kg ->
+                val shown = if (useLb) UnitConversions.kgToLb(kg) else kg
+                setText("%.1f".format(shown))
+            }
         }
         AlertDialog.Builder(requireContext())
-            .setTitle("Set Weight Goal (kg)")
+            .setTitle("Set Weight Goal ($unitLabel)")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
-                val targetKg = input.text.toString().toDoubleOrNull()
-                if (targetKg != null && targetKg in 10.0..300.0) {
+                val raw = input.text.toString().toDoubleOrNull() ?: return@setPositiveButton
+                val targetKg = if (useLb) UnitConversions.lbToKg(raw) else raw
+                if (targetKg in 10.0..300.0) {
                     act.repository.setWeightGoal(user.id, user.lastWeightKg ?: targetKg, targetKg)
                     refreshUi()
                 }
