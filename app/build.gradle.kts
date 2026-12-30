@@ -16,9 +16,24 @@ android {
         versionName = "0.2.0"
     }
 
+    signingConfigs {
+        val keystorePath = System.getenv("OBS_KEYSTORE_PATH")
+        if (!keystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("OBS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("OBS_KEY_ALIAS")
+                keyPassword = System.getenv("OBS_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let {
+                signingConfig = it
+            }
         }
     }
 

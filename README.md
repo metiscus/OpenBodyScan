@@ -33,6 +33,9 @@ Offline-first, cloud-free Android companion app for the **WL_SCLBO** (Wyze BodyS
 ## Open Hardware Limitation
 Initial provisioning/binding on a factory-reset `WL_SCLBO` scale without the vendor app has not been verified. Already-provisioned scales work fully offline over WFAP v2 with zero cloud credentials.
 
+## Downloads
+Signed, installable Android APKs (with SHA-256 checksums) are published on [GitHub Releases](https://github.com/metiscus/OpenBodyScan/releases). Every push and pull request to `master` also runs unit tests and builds verification APKs in GitHub Actions.
+
 ## Build & Test
 ```bash
 # Run pure JVM protocol, crypto, loopback, and analytics tests
@@ -44,6 +47,8 @@ gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 # Build unsigned release APK (F-Droid style)
 gradle --no-daemon :app:assembleRelease
 ```
+To build a signed release APK locally, set the optional environment variables `OBS_KEYSTORE_PATH`, `OBS_KEYSTORE_PASSWORD`, `OBS_KEY_ALIAS`, and `OBS_KEY_PASSWORD` before running `:app:assembleRelease`. When they are unset, release builds remain unsigned to preserve reproducible F-Droid builds.
+
 *(In offline environments with a read-only dependency cache, pass `--offline`, `GRADLE_USER_HOME`, and `GRADLE_RO_DEP_CACHE` as needed.)*
 
 ## License
